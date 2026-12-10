@@ -92,6 +92,10 @@ class FlightViewModel(application: Application) : AndroidViewModel(application) 
 @Composable
 fun FlightScreen(modifier: Modifier = Modifier, vm: FlightViewModel = viewModel()) {
     val s by vm.state.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val settings = androidx.compose.runtime.remember {
+        com.fabrice.spaceskysea.data.SettingsStore(context)
+    }
     var company by rememberSaveable { mutableStateOf("") }
     var number by rememberSaveable { mutableStateOf("") }
 
@@ -154,7 +158,9 @@ fun FlightScreen(modifier: Modifier = Modifier, vm: FlightViewModel = viewModel(
                         Text("Position : ${"%.4f".format(lat)}, ${"%.4f".format(lon)}")
                     } }
                     f.altitudeMeters?.let { Text("Altitude : ${it.toInt()} m") }
-                    f.velocityMs?.let { Text("Vitesse : ${(it * 3.6).toInt()} km/h") }
+                    f.velocityMs?.let {
+                        Text("Vitesse : ${settings.formatSpeed(it)} ${settings.speedUnitLabel}")
+                    }
                     f.heading?.let { Text("Cap : ${it.toInt()}°") }
                 }
             }

@@ -32,7 +32,7 @@ data class Target(
     val bearing: Float,      // relèvement depuis l'utilisateur (0=N, 90=E)
     val distanceKm: Float,
     val altitudeMeters: Float?,
-    val speedKmh: Float?,
+    val speedText: String? = null,   // déjà formaté dans l'unité choisie
     val headingDeg: Float? = null,      // cap réel de l'avion
     val verticalRateMs: Float? = null,  // montée/descente (m/s)
     val country: String = "",           // pays d'origine
@@ -183,7 +183,9 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
                     bearing = bearing,
                     distanceKm = dist,
                     altitudeMeters = ac.altitudeMeters,
-                    speedKmh = ac.velocityMs?.let { it * 3.6f },
+                    speedText = ac.velocityMs?.let {
+                        "${settings.formatSpeed(it)} ${settings.speedUnitLabel}"
+                    },
                     headingDeg = ac.heading,
                     verticalRateMs = ac.verticalRateMs,
                     country = ac.originCountry,

@@ -378,7 +378,7 @@ fun MapScreen(modifier: Modifier = Modifier, vm: MapViewModel = viewModel()) {
                             "Altitude : " + if (ac.onGround) "0 m (au sol)"
                             else "${ac.altitudeMeters?.let { "${it.toInt()} m" } ?: "?"}"
                         )
-                        Text("Vitesse : ${ac.velocityMs?.let { "${(it * 3.6).toInt()} km/h" } ?: "?"}")
+                        Text("Vitesse : ${ac.velocityMs?.let { "${settings.formatSpeed(it)} ${settings.speedUnitLabel}" } ?: "?"}")
                         Text("Cap : ${ac.heading?.toInt() ?: "?"}°")
                         Text(
                             "Tendance : " + when {
@@ -450,7 +450,9 @@ fun MapScreen(modifier: Modifier = Modifier, vm: MapViewModel = viewModel()) {
                     Text("🚢 ${v.name}", style = MaterialTheme.typography.titleMedium)
                     Text("MMSI : ${v.mmsi}")
                     if (v.type.isNotEmpty()) Text("Type : ${v.type}")
-                    Text("Vitesse : ${"%.1f".format(v.speedKnots)} nœuds (${(v.speedKnots * 1.852f).toInt()} km/h)")
+                    // AIS fournit des nœuds (1 nd = 0,514444 m/s) : on convertit
+                    // à la frontière et on n'affiche que l'unité choisie.
+                    Text("Vitesse : ${settings.formatSpeed(v.speedKnots * 0.514444f)} ${settings.speedUnitLabel}")
                     Text("Cap : ${v.course.toInt()}°")
                     v.destination?.let { Text("Destination : $it") }
                     v.eta?.let { Text("ETA : $it") }
