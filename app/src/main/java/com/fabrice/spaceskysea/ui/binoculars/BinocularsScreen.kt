@@ -66,6 +66,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.fabrice.spaceskysea.data.FlightPhase
 import com.fabrice.spaceskysea.data.GeoUtils
 import com.fabrice.spaceskysea.data.StarCatalog
 import kotlin.math.abs
@@ -390,7 +391,7 @@ private fun ControllerRow(t: Target) {
 
 /** Altitude affichée : 0 m si l'avion est au sol (stationnement/roulage). */
 private fun altitudeText(t: Target): String =
-    if (t.status == "Stationnement" || t.status == "Au sol (roulage)") "0 m"
+    if (t.phase == FlightPhase.PARKED || t.phase == FlightPhase.TAXIING) "0 m"
     else "${t.altitudeMeters?.toInt() ?: "?"} m"
 
 @Composable

@@ -9,10 +9,14 @@ import android.hardware.SensorManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.fabrice.spaceskysea.data.Aircraft
+import com.fabrice.spaceskysea.data.FlightPhase
 import com.fabrice.spaceskysea.data.GeoUtils
 import com.fabrice.spaceskysea.data.SettingsStore
 import com.fabrice.spaceskysea.data.UserPosition
+import com.fabrice.spaceskysea.data.flightStatusOf
 import com.fabrice.spaceskysea.data.opensky.AircraftFeed
+import com.fabrice.spaceskysea.data.phaseLabel
+import com.fabrice.spaceskysea.data.phaseOf
 import kotlin.math.asin
 import kotlin.math.atan2
 import kotlinx.coroutines.Job
@@ -33,7 +37,8 @@ data class Target(
     val country: String = "",           // pays d'origine
     val elevationDeg: Float = 0f,       // angle au-dessus de l'horizon (vue du ciel)
     val approaching: Boolean? = null,   // true=se rapproche, false=s'éloigne, null=inconnu
-    val status: String = "",            // Stationnement/Décollage/Montée/Croisière/Descente/Atterrissage/Au sol
+    val phase: FlightPhase = FlightPhase.CRUISE, // règle unique (data/FlightStatus.kt)
+    val status: String = "",            // libellé affiché de [phase]
     val geoAltitudeMeters: Float? = null,
     val squawk: String? = null,
     val icao24: String = "",
@@ -170,6 +175,7 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
                     pos.latitude, pos.longitude, ac.latitude!!, ac.longitude!!
                 ).toFloat()
                 val route = routesCache[ac.icao24]
+                val phase = phaseOf(ac)
                 Target(
                     label = ac.callsign.ifEmpty { ac.icao24 },
                     bearing = bearing,
@@ -181,7 +187,8 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
                     country = ac.originCountry,
                     elevationDeg = elevationOf(ac.altitudeMeters, dist),
                     approaching = trendOf(ac.icao24, dist),
-                    status = statusOf(ac),
+                    phase = phase,
+                    status = phaseLabel(phase),
                     geoAltitudeMeters = ac.geoAltitudeMeters,
                     squawk = ac.squawk,
                     icao24 = ac.icao24,
@@ -265,21 +272,8 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
         return prev?.let { dist < it - 0.2f }
     }
 
-    /** Statut dérivé : Stationnement / Décollage / Montée / Croisière / Descente / Atterrissage / Au sol. */
-    fun statusOf(ac: Aircraft): String {
-        val alt = ac.altitudeMeters ?: 0f
-        val vr = ac.verticalRateMs ?: 0f
-        val speed = ac.velocityMs ?: 0f
-        return when {
-            ac.onGround && speed < 3f -> "Stationnement"
-            ac.onGround -> "Au sol (roulage)"
-            alt < 600f && vr > 2f -> "Décollage"
-            alt < 600f && vr < -2f -> "Atterrissage"
-            vr > 2f -> "Montée"
-            vr < -2f -> "Descente"
-            else -> "Croisière"
-        }
-    }
+    /** Statut dérivé : une seule règle pour toute l'app (data/FlightStatus.kt). */
+    fun statusOf(ac: Aircraft): String = flightStatusOf(ac)
 
     private fun normalize(deg: Float): Float {
         var d = deg % 360f
