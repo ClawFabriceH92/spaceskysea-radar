@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Caméra : vue du ciel en réalité augmentée (mode Jumelles) -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Optionnelle : l'app reste utilisable sans caméra (ChromeOS, tablettes) -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <!-- DownloadManager auto-update : nécessaire seulement avant Android 10 -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
