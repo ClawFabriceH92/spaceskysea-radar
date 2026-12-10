@@ -253,7 +253,7 @@ fun SettingsScreen(
                     updateStatus = if (info == null) {
                         "✅ Vous avez la dernière version"
                     } else {
-                        com.fabrice.spaceskysea.update.AutoUpdater.download(context, info.apkUrl, info.version)
+                        com.fabrice.spaceskysea.update.AutoUpdater.download(context, info.apkUrl, info.version, info.sha256)
                         "⬇️ v${info.version} disponible — téléchargement lancé : " +
                             "ouvrez l'APK depuis la barre de notifications (ou Téléchargements) pour installer"
                     }

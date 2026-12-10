@@ -19,6 +19,8 @@ object UpdateChecker {
         val version: String,
         val apkUrl: String,
         val notes: String = "",
+        /** Empreinte SHA-256 publiée par GitHub (`digest`), si disponible. */
+        val sha256: String? = null,
     )
 
     /** Returns the newest release with an .apk asset, or null if none / up-to-date. */
@@ -38,10 +40,17 @@ object UpdateChecker {
                 val tag = release.optString("tag_name", "")
                 val assets = release.optJSONArray("assets") ?: JSONArray()
                 var apkUrl: String? = null
+                var apkSha256: String? = null
                 for (j in 0 until assets.length()) {
                     val asset = assets.getJSONObject(j)
                     if (asset.optString("name", "").endsWith(".apk")) {
                         apkUrl = asset.optString("browser_download_url")
+                        // GitHub publie "sha256:<hex>" ; absent sur les vieilles releases
+                        apkSha256 = asset.optString("digest", "")
+                            .takeIf { it.startsWith("sha256:", ignoreCase = true) }
+                            ?.substringAfter(':')
+                            ?.lowercase()
+                            ?.ifBlank { null }
                         break
                     }
                 }
@@ -52,6 +61,7 @@ object UpdateChecker {
                         version = version,
                         apkUrl = apkUrl,
                         notes = release.optString("body", ""),
+                        sha256 = apkSha256,
                     )
                 }
             }

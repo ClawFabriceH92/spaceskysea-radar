@@ -35,7 +35,7 @@ object UpdateManager {
         scope.launch {
             val info = UpdateChecker.checkForUpdate() ?: return@launch
             if (canRequestInstalls(context)) {
-                AutoUpdater.download(context, info.apkUrl, info.version)
+                AutoUpdater.download(context, info.apkUrl, info.version, info.sha256)
                 notify(context, "Mise à jour v${info.version} en cours de téléchargement…")
             } else {
                 notify(
