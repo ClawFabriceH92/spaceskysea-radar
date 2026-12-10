@@ -24,8 +24,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     private val store = SettingsStore(application)
 
-    // Repository PARTAGÉ : le test de connexion met le token en cache pour
-    // tout le flux (la prochaine requête radar part authentifiée aussitôt)
+    // Repository PARTAGÉ avec le flux radar : le test de connexion laisse un
+    // token valide aux requêtes suivantes. Ce token est purgé dès que les
+    // identifiants changent, sinon le test validerait l'ancien compte.
     private val opensky = com.fabrice.spaceskysea.data.opensky.AircraftFeed.get(application).repository
 
     private val _state = MutableStateFlow(readState())
@@ -52,12 +53,13 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setVesselLayer(on: Boolean) { store.vesselLayerEnabled = on; _state.value = readState() }
     fun setOpenSkyClientId(v: String) {
         store.openskyClientId = v
-        CrashLogger.miette("clientId modifié (${v.length} car.)")
+        // Identifiants changés : le token en cache appartient à l'ancien compte
+        opensky.invalidateToken()
         _state.value = readState()
     }
     fun setOpenSkyClientSecret(v: String) {
         store.openskyClientSecret = v
-        CrashLogger.miette("clientSecret modifié (${v.length} car.)")
+        opensky.invalidateToken()
         _state.value = readState()
     }
     fun setAisKey(v: String) { store.aisstreamKey = v; _state.value = readState() }

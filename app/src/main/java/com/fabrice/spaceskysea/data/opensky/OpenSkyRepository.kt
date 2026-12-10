@@ -75,11 +75,22 @@ class OpenSkyRepository(private val settings: SettingsStore) {
         return "Bearer $token"
     }
 
+    /**
+     * Purge le token en cache. À appeler dès que clientId/clientSecret
+     * changent, sinon le test de connexion valide le token de l'ancien compte
+     * et les requêtes continuent avec lui jusqu'à expiration (rapport §3.6).
+     */
+    @Synchronized
+    fun invalidateToken() {
+        cachedToken = null
+        tokenExpiresAtMs = 0L
+    }
+
     /** Obtient (ou rafraîchit) le token OAuth2 via Keycloak OpenSky. */
     @Synchronized
-    private fun getToken(): String? {
+    private fun getToken(force: Boolean = false): String? {
         val now = System.currentTimeMillis()
-        if (!cachedToken.isNullOrBlank() && now < tokenExpiresAtMs - 60_000) return cachedToken
+        if (!force && !cachedToken.isNullOrBlank() && now < tokenExpiresAtMs - 60_000) return cachedToken
         return try {
             val form = FormBody.Builder()
                 .add("grant_type", "client_credentials")
@@ -185,7 +196,9 @@ class OpenSkyRepository(private val settings: SettingsStore) {
         if (!settings.hasOpenSkyCredentials) {
             return@withContext "Credentials manquants (importez credentials.json)"
         }
-        val token = getToken()
+        // force = true : le test doit refléter les identifiants saisis, pas le
+        // token encore valide d'un autre compte (rapport §3.6).
+        val token = getToken(force = true)
         if (token == null) {
             return@withContext "❌ Token refusé : clientId/clientSecret invalides"
         }
