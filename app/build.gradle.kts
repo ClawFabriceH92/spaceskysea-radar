@@ -109,7 +109,9 @@ android {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
     lint {
-        checkReleaseBuilds = false
+        // Les erreurs de sécurité/manifest doivent bloquer une release
+        checkReleaseBuilds = true
+        abortOnError = true
     }
 }
 
@@ -128,6 +130,8 @@ dependencies {
     // Carte OpenStreetMap (sans Google Maps)
     implementation("org.osmdroid:osmdroid-android:6.1.18")
     implementation("androidx.preference:preference-ktx:1.2.1")
+    // Chiffrement des secrets (clés API) via le Keystore Android
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
     // Caméra (mode Ciel AR)
     implementation("androidx.camera:camera-core:1.3.4")

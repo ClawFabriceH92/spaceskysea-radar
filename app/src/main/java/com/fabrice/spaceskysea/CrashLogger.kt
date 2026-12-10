@@ -16,8 +16,10 @@ import java.util.Locale
  * disque, avec les dernières actions de l'utilisateur (« miettes » de pain).
  * L'écran Réglages permet ensuite de partager ce fichier en un geste.
  *
- * Aucune donnée personnelle n'est enregistrée : ni position, ni identifiants,
- * seulement le type d'action et l'écran concerné.
+ * Aucune donnée personnelle n'est enregistrée : les URLs des piles d'appels
+ * sont expurgées de leurs paramètres avant écriture, car la bbox OpenSky
+ * (lamin/lomin/lamax/lomax) situerait l'utilisateur à quelques dizaines de km
+ * près (rapport §3.1).
  */
 object CrashLogger {
 
@@ -25,6 +27,17 @@ object CrashLogger {
     private const val FICHIER_PLANTAGE = "dernier_plantage.txt"
     private const val FICHIER_MIETTES = "miettes.txt"
     private const val MAX_MIETTES = 200
+
+    /** URL complète dans une pile d'appels ou un message d'exception. */
+    private val URL_REGEX = Regex("""https?://[^\s"'<>()\]]+""")
+
+    /** Secret passé en paramètre de requête (APIKey, client_secret…). */
+    private val SECRET_REGEX = Regex(
+        """(?i)\b(apikey|api_key|client_secret|clientsecret|access_token|token)=([^&\s"']+)"""
+    )
+
+    /** Coordonnées d'une bbox OpenSky, même si l'URL n'a pas de schéma. */
+    private val BBOX_REGEX = Regex("""(?i)\b(lamin|lomin|lamax|lomax)=[^&\s"']+""")
 
     @Volatile
     private var contexte: Context? = null
@@ -112,12 +125,27 @@ object CrashLogger {
             appendLine("Version : ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
             appendLine("Appareil : ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
             appendLine()
-            appendLine(erreur.stackTraceToString())
+            appendLine(rediger(erreur.stackTraceToString()))
             appendLine()
             appendLine("--- actions récentes ---")
-            append(miettes)
+            append(rediger(miettes))
         }
         fichier(ctx, FICHIER_PLANTAGE).writeText(contenu)
+    }
+
+    /**
+     * Expurge un texte avant écriture : une IOException OkHttp contient l'URL
+     * complète de la requête, donc la bbox GPS de l'utilisateur, et le journal
+     * est destiné à être partagé (rapport §3.1).
+     */
+    internal fun rediger(texte: String): String {
+        val sansParametres = URL_REGEX.replace(texte) { m ->
+            val url = m.value
+            val base = url.substringBefore('?').substringBefore('#')
+            if (base.length != url.length) "$base?[paramètres masqués]" else base
+        }
+        return SECRET_REGEX.replace(sansParametres) { m -> "${m.groupValues[1]}=***" }
+            .let { BBOX_REGEX.replace(it) { m -> "${m.groupValues[1]}=***" } }
     }
 
     private fun fichier(context: Context, nom: String): File {

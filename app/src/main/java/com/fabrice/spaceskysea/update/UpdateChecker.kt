@@ -19,6 +19,8 @@ object UpdateChecker {
         val version: String,
         val apkUrl: String,
         val notes: String = "",
+        /** Empreinte SHA-256 publiée par GitHub (`digest`), si disponible. */
+        val sha256: String? = null,
     )
 
     /** Returns the newest release with an .apk asset, or null if none / up-to-date. */
@@ -38,10 +40,17 @@ object UpdateChecker {
                 val tag = release.optString("tag_name", "")
                 val assets = release.optJSONArray("assets") ?: JSONArray()
                 var apkUrl: String? = null
+                var apkSha256: String? = null
                 for (j in 0 until assets.length()) {
                     val asset = assets.getJSONObject(j)
                     if (asset.optString("name", "").endsWith(".apk")) {
                         apkUrl = asset.optString("browser_download_url")
+                        // GitHub publie "sha256:<hex>" ; absent sur les vieilles releases
+                        apkSha256 = asset.optString("digest", "")
+                            .takeIf { it.startsWith("sha256:", ignoreCase = true) }
+                            ?.substringAfter(':')
+                            ?.lowercase()
+                            ?.ifBlank { null }
                         break
                     }
                 }
@@ -52,6 +61,7 @@ object UpdateChecker {
                         version = version,
                         apkUrl = apkUrl,
                         notes = release.optString("body", ""),
+                        sha256 = apkSha256,
                     )
                 }
             }
@@ -63,8 +73,8 @@ object UpdateChecker {
 
     /** 1 if a > b, -1 if a < b, 0 if equal. Segment-by-segment numeric compare. */
     fun compareVersions(a: String, b: String): Int {
-        val pa = a.split(".").map { it.toIntOrNull() ?: 0 }
-        val pb = b.split(".").map { it.toIntOrNull() ?: 0 }
+        val pa = normaliser(a).split(".").map { it.toIntOrNull() ?: 0 }
+        val pb = normaliser(b).split(".").map { it.toIntOrNull() ?: 0 }
         val n = maxOf(pa.size, pb.size)
         for (i in 0 until n) {
             val va = pa.getOrElse(i) { 0 }
@@ -73,5 +83,16 @@ object UpdateChecker {
             if (va < vb) return -1
         }
         return 0
+    }
+
+    /**
+     * Forme comparable d'une version : « v1.3.0 », « 1.3.0-debug » et
+     * « 1.3.0 » doivent être égales, sinon un build debug se re-télécharge à
+     * chaque lancement (rapport §1.3, §8.4).
+     */
+    private fun normaliser(version: String): String {
+        var v = version.trim()
+        if (v.startsWith("v", ignoreCase = true)) v = v.substring(1)
+        return v.substringBefore('-').substringBefore('+')
     }
 }

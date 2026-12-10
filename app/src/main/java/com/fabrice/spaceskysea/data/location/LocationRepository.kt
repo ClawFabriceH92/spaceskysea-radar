@@ -18,7 +18,10 @@ class LocationRepository(private val context: Context) {
 
     private var manager: LocationManager? = null
     private var listener: LocationListener? = null
-    private val smoother = SpeedSmoother()
+    // Un lisseur PAR fournisseur : la position réseau (vitesse souvent 0)
+    // ne doit pas faire chuter la vitesse GPS dans une EMA commune (rapport §3.3).
+    private val smoothers = mutableMapOf<String, SpeedSmoother>()
+    private var lastSpeedMs = 0f
     private var lastFixMs = 0L
     private var maxSpeed = 0f
 
@@ -34,7 +37,8 @@ class LocationRepository(private val context: Context) {
         }
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         manager = lm
-        smoother.reset()
+        smoothers.clear()
+        lastSpeedMs = 0f
         maxSpeed = 0f
         // Objet explicite (pas de lambda SAM) : avant l'API 30, les méthodes
         // onStatusChanged/onProvider* n'ont pas d'implémentation par défaut
@@ -42,7 +46,15 @@ class LocationRepository(private val context: Context) {
         listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
                 lastFixMs = System.currentTimeMillis()
-                val smoothed = smoother.update(location.speed)
+                val provider = location.provider ?: "inconnu"
+                val smoothed = if (provider == LocationManager.NETWORK_PROVIDER && !location.hasSpeed()) {
+                    // Vitesse absente d'un fix réseau : on conserve la dernière
+                    // valeur connue au lieu d'injecter un 0 dans le lisseur.
+                    lastSpeedMs
+                } else {
+                    smoothers.getOrPut(provider) { SpeedSmoother() }.update(location.speed)
+                }
+                lastSpeedMs = smoothed
                 if (smoothed > maxSpeed) maxSpeed = smoothed
                 val pos = UserPosition(
                     latitude = location.latitude,

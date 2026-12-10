@@ -1,5 +1,6 @@
-<?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <external-files-path name="updates" path="." />
-    <files-path name="files" path="." />
+    <!-- Auto-update : uniquement les APK déposés dans Download/ de l'app.
+         L'ancien <files-path path="."> exposait tout filesDir (journal de
+         plantage, etc.) au FileProvider, sans usage (rapport §4.4). -->
+    <external-files-path name="updates" path="Download/" />
 </paths>

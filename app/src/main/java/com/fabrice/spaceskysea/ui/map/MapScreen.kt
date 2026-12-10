@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -108,6 +109,10 @@ fun MapScreen(modifier: Modifier = Modifier, vm: MapViewModel = viewModel()) {
     val context = LocalContext.current
     val settings = remember { SettingsStore(context) }
     val holder = remember { OverlayHolder() }
+    // Densité réelle de l'écran : l'ancien facteur 2,75 était la densité
+    // xxhdpi codée en dur, faux sur mdpi comme sur xxxhdpi (rapport §2.13).
+    val density = LocalDensity.current
+    fun px(v: Int): Int = with(density) { v.dp.roundToPx() }
 
     var mapView by remember { mutableStateOf<MapView?>(null) }
     var selectedAircraft by remember { mutableStateOf<Aircraft?>(null) }
@@ -115,13 +120,22 @@ fun MapScreen(modifier: Modifier = Modifier, vm: MapViewModel = viewModel()) {
 
     DisposableEffect(Unit) {
         onDispose {
+            // Mémorise la caméra avant de détruire la vue (changement d'onglet)
+            mapView?.let { mv ->
+                val centre = mv.mapCenter
+                vm.mapCenterLat = centre.latitude
+                vm.mapCenterLon = centre.longitude
+                vm.mapZoom = mv.zoomLevelDouble
+            }
             mapView?.onDetach()
         }
     }
 
-    // Recentrage automatique sur la position GPS dès le premier fix
-    LaunchedEffect(pos.hasFix) {
-        if (pos.hasFix) {
+    // Recentrage automatique sur la position GPS au premier fix seulement :
+    // sinon chaque retour sur l'onglet écrasait la caméra restaurée.
+    LaunchedEffect(pos.hasFix, mapView) {
+        if (pos.hasFix && !vm.initialCenterDone && mapView != null) {
+            vm.initialCenterDone = true
             mapView?.controller?.animateTo(GeoPoint(pos.latitude, pos.longitude), 13.0, 600L)
         }
     }
@@ -137,7 +151,15 @@ fun MapScreen(modifier: Modifier = Modifier, vm: MapViewModel = viewModel()) {
                 Configuration.getInstance().userAgentValue = "SpaceSkySeaRadar/1.0"
                 val mv = MapView(ctx)
                 mv.setTileSource(OsmStandardSource())
-                mv.controller.setZoom(11.0)
+                val lat = vm.mapCenterLat
+                val lon = vm.mapCenterLon
+                if (lat != null && lon != null) {
+                    // Caméra restaurée telle qu'elle était au dernier passage
+                    mv.controller.setCenter(GeoPoint(lat, lon))
+                    mv.controller.setZoom(vm.mapZoom)
+                } else {
+                    mv.controller.setZoom(11.0)
+                }
                 mv.setMultiTouchControls(true)
                 mv.overlays.add(CopyrightOverlay(ctx))
                 mv.onResume()
@@ -174,7 +196,7 @@ fun MapScreen(modifier: Modifier = Modifier, vm: MapViewModel = viewModel()) {
                             // osmdroid tourne les icônes en sens antihoraire :
                             // le cap (horaire) doit être inversé.
                             m.rotation = -(ac.heading ?: 0f)
-                            m.icon = holder.aircraftIcon(mv.context, sizePx(sizeFromSpeed(ac.velocityMs)), color)
+                            m.icon = holder.aircraftIcon(mv.context, px(sizeFromSpeed(ac.velocityMs)), color)
                             m.title = ac.callsign.ifEmpty { ac.icao24 }
                             m.setOnMarkerClickListener { _, _ ->
                                 selectedAircraft = ac
@@ -204,7 +226,7 @@ fun MapScreen(modifier: Modifier = Modifier, vm: MapViewModel = viewModel()) {
                             val m = holder.vesselMarkers.getOrPut(v.mmsi) {
                                 Marker(mv).also {
                                     it.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                                    it.icon = holder.vesselIcon(mv.context, sizePx(20))
+                                    it.icon = holder.vesselIcon(mv.context, px(20))
                                     mv.overlays.add(it)
                                 }
                             }
@@ -231,7 +253,7 @@ fun MapScreen(modifier: Modifier = Modifier, vm: MapViewModel = viewModel()) {
                 if (pos.hasFix) {
                     val me = holder.userMarker ?: Marker(mv).also {
                         it.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                        it.icon = drawUserDot(mv.context, sizePx(16), SkyBlue)
+                        it.icon = drawUserDot(mv.context, px(16), SkyBlue)
                         it.setOnMarkerClickListener { _, _ -> true }
                         holder.userMarker = it
                         mv.overlays.add(it)
@@ -356,7 +378,7 @@ fun MapScreen(modifier: Modifier = Modifier, vm: MapViewModel = viewModel()) {
                             "Altitude : " + if (ac.onGround) "0 m (au sol)"
                             else "${ac.altitudeMeters?.let { "${it.toInt()} m" } ?: "?"}"
                         )
-                        Text("Vitesse : ${ac.velocityMs?.let { "${(it * 3.6).toInt()} km/h" } ?: "?"}")
+                        Text("Vitesse : ${ac.velocityMs?.let { "${settings.formatSpeed(it)} ${settings.speedUnitLabel}" } ?: "?"}")
                         Text("Cap : ${ac.heading?.toInt() ?: "?"}°")
                         Text(
                             "Tendance : " + when {
@@ -395,11 +417,13 @@ fun MapScreen(modifier: Modifier = Modifier, vm: MapViewModel = viewModel()) {
                                 )
                             }
                             else -> {
+                                // ADSBdb est la source primaire et ne demande
+                                // aucune clé : l'absence d'itinéraire n'est pas
+                                // un problème de credentials (rapport §2.6).
+                                val retryAt = vm.routeRetryAtMs
                                 Text(
-                                    if (settings.hasOpenSkyCredentials)
-                                        "🛫 Itinéraire inconnu pour ce vol (pas d'estimation OpenSky)"
-                                    else
-                                        "🛫 Itinéraire : non disponible (importez credentials.json dans Paramètres pour l'activer)",
+                                    "🛫 Itinéraire inconnu pour ce vol (indicatif absent d'ADSBdb et d'OpenSky)." +
+                                        if (retryAt > 0) " Nouvelle tentative ${retryDelayText(retryAt)}." else "",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.outline,
                                 )
@@ -428,7 +452,9 @@ fun MapScreen(modifier: Modifier = Modifier, vm: MapViewModel = viewModel()) {
                     Text("🚢 ${v.name}", style = MaterialTheme.typography.titleMedium)
                     Text("MMSI : ${v.mmsi}")
                     if (v.type.isNotEmpty()) Text("Type : ${v.type}")
-                    Text("Vitesse : ${"%.1f".format(v.speedKnots)} nœuds (${(v.speedKnots * 1.852f).toInt()} km/h)")
+                    // AIS fournit des nœuds (1 nd = 0,514444 m/s) : on convertit
+                    // à la frontière et on n'affiche que l'unité choisie.
+                    Text("Vitesse : ${settings.formatSpeed(v.speedKnots * 0.514444f)} ${settings.speedUnitLabel}")
                     Text("Cap : ${v.course.toInt()}°")
                     v.destination?.let { Text("Destination : $it") }
                     v.eta?.let { Text("ETA : $it") }
@@ -467,6 +493,9 @@ private fun SpeedBanner(
             if (!settings.hasAisstreamKey && settings.vesselLayerEnabled) {
                 Spacer(Modifier.width(10.dp))
                 Text("⚠️ Clé AISstream manquante", color = Color(0xFFFFEB3B), fontSize = 12.sp)
+            } else if (settings.hasAisstreamKey && settings.vesselLayerEnabled && !radar.aisConnected) {
+                Spacer(Modifier.width(10.dp))
+                Text("⚠️ AIS déconnecté", color = Color(0xFFFFEB3B), fontSize = 12.sp)
             }
         }
     }
@@ -489,8 +518,6 @@ private fun sizeFromSpeed(velocityMs: Float?): Int = when {
     velocityMs < 200f -> 28    // moyen (290-720 km/h)
     else -> 38                 // rapide (> 720 km/h) : gros appareil
 }
-
-private fun sizePx(dp: Int): Int = (dp * 2.75f).toInt()
 
 /** Point bleu pour la position de l'utilisateur (cercle plein + liseré blanc). */
 private fun drawUserDot(context: Context, size: Int, color: Color): Drawable {

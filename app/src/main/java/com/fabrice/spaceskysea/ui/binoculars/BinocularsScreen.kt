@@ -66,6 +66,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.fabrice.spaceskysea.data.FlightPhase
 import com.fabrice.spaceskysea.data.GeoUtils
 import com.fabrice.spaceskysea.data.StarCatalog
 import kotlin.math.abs
@@ -182,7 +183,7 @@ fun BinocularsScreen(modifier: Modifier = Modifier, vm: BinocularsViewModel = vi
                         InfoLine("Pays", t.country.ifEmpty { "?" })
                         InfoLine("Altitude", altitudeText(t) +
                             (t.geoAltitudeMeters?.let { " (GPS ${it.toInt()} m)" } ?: ""))
-                        InfoLine("Vitesse", t.speedKmh?.let { "${it.roundToInt()} km/h" } ?: "?")
+                        InfoLine("Vitesse", t.speedText ?: "?")
                         t.headingDeg?.let { InfoLine("Cap avion", "${it.roundToInt()}°") }
                         InfoLine("Direction", "${t.bearing.roundToInt()}° · ${t.distanceKm.roundToInt()} km")
                         InfoLine("Tendance", when {
@@ -269,7 +270,7 @@ private fun TargetCard(t: Target) {
                 )
             }
             InfoLine("Altitude", altitudeText(t))
-            InfoLine("Vitesse", t.speedKmh?.let { "${it.roundToInt()} km/h" } ?: "?")
+            InfoLine("Vitesse", t.speedText ?: "?")
             InfoLine("Direction", "${t.bearing.roundToInt()}° · ${t.distanceKm.roundToInt()} km")
             InfoLine("Pays", t.country.ifEmpty { "?" })
             InfoLine("Tendance", trend, color = trendColor)
@@ -369,7 +370,7 @@ private fun ControllerRow(t: Target) {
             }
             InfoLine("Altitude", altitudeText(t) +
                 (t.geoAltitudeMeters?.let { " (GPS ${it.toInt()} m)" } ?: ""))
-            InfoLine("Vitesse", t.speedKmh?.let { "${it.roundToInt()} km/h" } ?: "?")
+            InfoLine("Vitesse", t.speedText ?: "?")
             InfoLine("Direction", "${t.bearing.roundToInt()}° · ${t.distanceKm.roundToInt()} km · $trend")
             InfoLine("Pays", t.country.ifEmpty { "?" })
             t.squawk?.let { InfoLine("Squawk", it) }
@@ -390,7 +391,7 @@ private fun ControllerRow(t: Target) {
 
 /** Altitude affichée : 0 m si l'avion est au sol (stationnement/roulage). */
 private fun altitudeText(t: Target): String =
-    if (t.status == "Stationnement" || t.status == "Au sol (roulage)") "0 m"
+    if (t.phase == FlightPhase.PARKED || t.phase == FlightPhase.TAXIING) "0 m"
     else "${t.altitudeMeters?.toInt() ?: "?"} m"
 
 @Composable

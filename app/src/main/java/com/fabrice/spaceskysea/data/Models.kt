@@ -71,4 +71,5 @@ data class RadarState(
     val rateLimitRemaining: Int? = null,
     val blockedUntilMs: Long = 0L,   // quota OpenSky atteint jusqu'à cet instant (0 = OK)
     val authFailed: Boolean = false, // clé OpenSky configurée mais refusée
+    val aisConnected: Boolean = false, // WebSocket AISstream ouvert (rapport §2.11)
 )

@@ -22,6 +22,13 @@ class UpdateCheckerTest {
     }
 
     @Test
+    fun `compareVersions ignore prefixe v et suffixe de build`() {
+        assertEquals(0, UpdateChecker.compareVersions("v1.3.0", "1.3.0"))
+        assertEquals(0, UpdateChecker.compareVersions("1.3.0-debug", "1.3.0"))
+        assertTrue(UpdateChecker.compareVersions("v1.4.0", "1.3.0-debug") > 0)
+    }
+
+    @Test
     fun `compareVersions handles missing segments`() {
         assertTrue(UpdateChecker.compareVersions("1.1", "1.0.9") > 0)
         assertTrue(UpdateChecker.compareVersions("1.0", "1") == 0)

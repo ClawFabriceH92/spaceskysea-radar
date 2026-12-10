@@ -2,9 +2,11 @@ package com.fabrice.spaceskysea.data.opensky
 
 import android.content.Context
 import com.fabrice.spaceskysea.data.Aircraft
+import com.fabrice.spaceskysea.data.GeoUtils
 import com.fabrice.spaceskysea.data.SettingsStore
 import com.fabrice.spaceskysea.data.UserPosition
 import com.fabrice.spaceskysea.data.location.LocationRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,7 +30,8 @@ import kotlinx.coroutines.launch
  * Gestion du quota :
  * - 429 → attend le délai exact demandé par le serveur
  *   (X-Rate-Limit-Retry-After-Seconds), exposé via [FeedState.blockedUntilMs]
- * - quota du jour presque épuisé → l'intervalle s'étire automatiquement
+ * - cadence dérivée de x-rate-limit-remaining : le quota du jour est réparti
+ *   sur 24 h et l'intervalle ne descend jamais sous la préférence utilisateur
  */
 class AircraftFeed private constructor(context: Context) {
 
@@ -50,6 +53,15 @@ class AircraftFeed private constructor(context: Context) {
     private val _state = MutableStateFlow(FeedState())
     val state: StateFlow<FeedState> = _state.asStateFlow()
 
+    // Base d'extrapolation : dernière liste reçue d'OpenSky + son horodatage.
+    // Le dead reckoning est fait ICI, une seule fois, pour que la Carte et les
+    // Jumelles voient le même avion à la même position (rapport §2.14).
+    @Volatile
+    private var baseAircraft: List<Aircraft> = emptyList()
+
+    @Volatile
+    private var baseTimeMs = 0L
+
     /**
      * Cache partagé des itinéraires (icao24 → départ/arrivée) : rempli par le
      * balayage de fond des Jumelles et par les fiches de la Carte — chaque
@@ -70,7 +82,25 @@ class AircraftFeed private constructor(context: Context) {
             while (isActive) {
                 // La permission a pu être accordée après le démarrage
                 location.start(onLocation)
-                delay(refreshOnce())
+                // Une exception imprévue (réseau, parsing, préférence corrompue)
+                // ne doit pas tuer la boucle : sinon le radar reste figé pour
+                // de bon jusqu'au prochain lancement de l'application.
+                val waitMs = try {
+                    refreshOnce()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    _state.value = _state.value.copy(loading = false)
+                    settings.refreshMs
+                }
+                delay(waitMs.coerceAtLeast(MIN_INTERVAL_MS))
+            }
+        }
+        // Avance chaque avion à 1 Hz entre deux réponses OpenSky (dead reckoning)
+        scope.launch {
+            while (isActive) {
+                delay(EXTRAPOLATION_TICK_MS)
+                publierExtrapolation()
             }
         }
     }
@@ -91,14 +121,26 @@ class AircraftFeed private constructor(context: Context) {
         val authFailed = repository.lastAuthState == OpenSkyAuthState.FAILED
         return when (result) {
             is OpenSkyResult.Success -> {
+                // La bbox OpenSky est un rectangle : un avion à 50 km au
+                // nord-est est en réalité à 70 km. Elle reste le sur-ensemble
+                // de la requête, mais l'UI n'annonce qu'un cercle (rapport §2.2).
+                val rayonKm = settings.aircraftRadiusKm.toDouble()
+                val dansLeRayon = result.aircraft.filter { ac ->
+                    val lat = ac.latitude
+                    val lon = ac.longitude
+                    lat == null || lon == null ||
+                        GeoUtils.distanceKm(pos.latitude, pos.longitude, lat, lon) <= rayonKm
+                }
                 _state.value = FeedState(
-                    aircraft = result.aircraft,
+                    aircraft = dansLeRayon,
                     lastUpdateMs = now,
                     loading = false,
                     rateLimitRemaining = repository.lastRateLimitRemaining,
                     blockedUntilMs = 0L,
                     authFailed = authFailed,
                 )
+                baseAircraft = dansLeRayon
+                baseTimeMs = now
                 stretchedInterval()
             }
             is OpenSkyResult.QuotaExceeded -> {
@@ -123,17 +165,56 @@ class AircraftFeed private constructor(context: Context) {
         }
     }
 
-    /** Étire l'intervalle quand le quota du jour s'épuise (le préserve). */
+    /** Avance chaque avion en vol selon (vitesse, cap) depuis le dernier lot. */
+    private fun publierExtrapolation() {
+        val base = baseAircraft
+        if (base.isEmpty() || baseTimeMs == 0L) return
+        val dt = ((System.currentTimeMillis() - baseTimeMs) / 1000.0)
+            .coerceIn(0.0, 120.0) // données trop vieilles : on fige
+        if (dt <= 0.5) return
+        val moved = base.map { ac ->
+            val velocity = ac.velocityMs
+            val heading = ac.heading
+            val lat = ac.latitude
+            val lon = ac.longitude
+            if (ac.onGround || velocity == null || velocity < 1f || heading == null ||
+                lat == null || lon == null
+            ) {
+                ac
+            } else {
+                val (newLat, newLon) = GeoUtils.offsetPosition(
+                    lat, lon, heading.toDouble(), velocity * dt
+                )
+                ac.copy(latitude = newLat, longitude = newLon)
+            }
+        }
+        _state.value = _state.value.copy(aircraft = moved)
+    }
+
+    /**
+     * Cadence dérivée du quota restant : l'API renvoie x-rate-limit-remaining,
+     * on le lisse sur la fenêtre journalière (400 req/jour anonyme → ~216 s).
+     */
     private fun stretchedInterval(): Long {
         val remaining = repository.lastRateLimitRemaining ?: return settings.refreshMs
-        return when {
-            remaining < 10 -> maxOf(settings.refreshMs, 180_000L)
-            remaining < 50 -> maxOf(settings.refreshMs, 60_000L)
-            else -> settings.refreshMs
-        }
+        if (remaining <= 0) return MAX_INTERVAL_MS
+        val budgetMs = QUOTA_WINDOW_MS / remaining
+        return budgetMs.coerceIn(settings.refreshMs, MAX_INTERVAL_MS)
     }
 
     companion object {
+        /** Plancher absolu entre deux requêtes, quoi que dise la préférence. */
+        private const val MIN_INTERVAL_MS = 5_000L
+
+        /** Plafond quand le quota est presque épuisé. */
+        private const val MAX_INTERVAL_MS = 15 * 60_000L
+
+        /** Fenêtre du quota OpenSky : 86 400 000 ms / requêtes restantes. */
+        private const val QUOTA_WINDOW_MS = 86_400_000L
+
+        /** Cadence du dead reckoning affiché par la Carte et les Jumelles. */
+        private const val EXTRAPOLATION_TICK_MS = 1_000L
+
         @Volatile
         private var instance: AircraftFeed? = null
 

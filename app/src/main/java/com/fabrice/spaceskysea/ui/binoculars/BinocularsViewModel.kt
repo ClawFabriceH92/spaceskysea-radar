@@ -9,10 +9,14 @@ import android.hardware.SensorManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.fabrice.spaceskysea.data.Aircraft
+import com.fabrice.spaceskysea.data.FlightPhase
 import com.fabrice.spaceskysea.data.GeoUtils
 import com.fabrice.spaceskysea.data.SettingsStore
 import com.fabrice.spaceskysea.data.UserPosition
+import com.fabrice.spaceskysea.data.flightStatusOf
 import com.fabrice.spaceskysea.data.opensky.AircraftFeed
+import com.fabrice.spaceskysea.data.phaseLabel
+import com.fabrice.spaceskysea.data.phaseOf
 import kotlin.math.asin
 import kotlin.math.atan2
 import kotlinx.coroutines.Job
@@ -24,16 +28,18 @@ import kotlinx.coroutines.launch
 
 data class Target(
     val label: String,
+    val callsign: String = "",   // indicatif réel (vide si inconnu), distinct du label affiché
     val bearing: Float,      // relèvement depuis l'utilisateur (0=N, 90=E)
     val distanceKm: Float,
     val altitudeMeters: Float?,
-    val speedKmh: Float?,
+    val speedText: String? = null,   // déjà formaté dans l'unité choisie
     val headingDeg: Float? = null,      // cap réel de l'avion
     val verticalRateMs: Float? = null,  // montée/descente (m/s)
     val country: String = "",           // pays d'origine
     val elevationDeg: Float = 0f,       // angle au-dessus de l'horizon (vue du ciel)
     val approaching: Boolean? = null,   // true=se rapproche, false=s'éloigne, null=inconnu
-    val status: String = "",            // Stationnement/Décollage/Montée/Croisière/Descente/Atterrissage/Au sol
+    val phase: FlightPhase = FlightPhase.CRUISE, // règle unique (data/FlightStatus.kt)
+    val status: String = "",            // libellé affiché de [phase]
     val geoAltitudeMeters: Float? = null,
     val squawk: String? = null,
     val icao24: String = "",
@@ -159,6 +165,7 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun rebuildTargets(f: AircraftFeed.FeedState) {
         val pos = _state.value.position
+        val rayonKm = settings.aircraftRadiusKm.toFloat()
         val all = f.aircraft.filter { it.latitude != null && it.longitude != null }
             .distinctBy { it.icao24 } // clé des listes UI : jamais de doublon
             .map { ac ->
@@ -169,18 +176,23 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
                     pos.latitude, pos.longitude, ac.latitude!!, ac.longitude!!
                 ).toFloat()
                 val route = routesCache[ac.icao24]
+                val phase = phaseOf(ac)
                 Target(
                     label = ac.callsign.ifEmpty { ac.icao24 },
+                    callsign = ac.callsign,
                     bearing = bearing,
                     distanceKm = dist,
                     altitudeMeters = ac.altitudeMeters,
-                    speedKmh = ac.velocityMs?.let { it * 3.6f },
+                    speedText = ac.velocityMs?.let {
+                        "${settings.formatSpeed(it)} ${settings.speedUnitLabel}"
+                    },
                     headingDeg = ac.heading,
                     verticalRateMs = ac.verticalRateMs,
                     country = ac.originCountry,
                     elevationDeg = elevationOf(ac.altitudeMeters, dist),
                     approaching = trendOf(ac.icao24, dist),
-                    status = statusOf(ac),
+                    phase = phase,
+                    status = phaseLabel(phase),
                     geoAltitudeMeters = ac.geoAltitudeMeters,
                     squawk = ac.squawk,
                     icao24 = ac.icao24,
@@ -188,6 +200,7 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
                     destinationAirport = route?.second,
                 )
             }
+            .filter { it.distanceKm <= rayonKm }
             .sortedBy { it.distanceKm }
         // Purge l'historique des distances des avions disparus
         lastDistance.keys.retainAll(all.map { it.icao24 }.toSet())
@@ -198,7 +211,7 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
     /**
      * Départ/arrivée : les avions les plus proches d'abord, puis balayage en
      * arrière-plan de proche en proche jusqu'au rayon configuré ([all] est
-     * déjà trié par distance et borné par le paramétrage). Espacé de 2 s,
+     * déjà trié par distance et borné par le paramétrage). Espacé de 3 s,
      * mise à jour progressive de l'UI, et arrêt immédiat pendant le cooldown
      * imposé par le serveur (429 sur l'API itinéraire).
      */
@@ -212,7 +225,11 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
         }.take(20)
         for (t in missing) {
             if (feed.routes.allSourcesBlocked) break
-            val route = feed.routes.fetchRoute(t.label, t.icao24)
+            // Le label retombe sur l'icao24 quand le callsign est vide : le
+            // passer comme indicatif faisait répondre 404 à ADSBdb, traité
+            // comme définitif, et l'itinéraire OpenSky n'était jamais tenté
+            // (rapport §2.5).
+            val route = feed.routes.fetchRoute(t.callsign, t.icao24)
             // Marqué « tenté » seulement après une requête COMPLÈTE : une
             // annulation ne doit pas consommer la garde de 5 min
             routesAttemptedAt[t.icao24] = System.currentTimeMillis()
@@ -221,7 +238,7 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
                 routesCache[t.icao24] = route
                 mergeRoutesIntoState()
             }
-            delay(3000) // espacement large : ménage les fournisseurs
+            delay(ROUTE_SPACING_MS) // espacement large : ménage les fournisseurs
         }
     }
 
@@ -263,21 +280,8 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
         return prev?.let { dist < it - 0.2f }
     }
 
-    /** Statut dérivé : Stationnement / Décollage / Montée / Croisière / Descente / Atterrissage / Au sol. */
-    fun statusOf(ac: Aircraft): String {
-        val alt = ac.altitudeMeters ?: 0f
-        val vr = ac.verticalRateMs ?: 0f
-        val speed = ac.velocityMs ?: 0f
-        return when {
-            ac.onGround && speed < 3f -> "Stationnement"
-            ac.onGround -> "Au sol (roulage)"
-            alt < 600f && vr > 2f -> "Décollage"
-            alt < 600f && vr < -2f -> "Atterrissage"
-            vr > 2f -> "Montée"
-            vr < -2f -> "Descente"
-            else -> "Croisière"
-        }
-    }
+    /** Statut dérivé : une seule règle pour toute l'app (data/FlightStatus.kt). */
+    fun statusOf(ac: Aircraft): String = flightStatusOf(ac)
 
     private fun normalize(deg: Float): Float {
         var d = deg % 360f
@@ -309,5 +313,8 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
     companion object {
         const val CONE_HALF_ANGLE = 45f
         private const val SMOOTH_K = 0.25f
+
+        /** Espacement des requêtes d'itinéraire (le commentaire disait 2 s). */
+        private const val ROUTE_SPACING_MS = 3_000L
     }
 }

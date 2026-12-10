@@ -25,7 +25,8 @@ import kotlinx.coroutines.launch
 object UpdateManager {
 
     private const val CHANNEL_ID = "updates"
-    private const val NOTIF_ID = 42
+    /** 42 est déjà la notification permanente du suivi GPS (TrackingService). */
+    private const val NOTIF_ID = 43
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -35,7 +36,7 @@ object UpdateManager {
         scope.launch {
             val info = UpdateChecker.checkForUpdate() ?: return@launch
             if (canRequestInstalls(context)) {
-                AutoUpdater.download(context, info.apkUrl, info.version)
+                AutoUpdater.download(context, info.apkUrl, info.version, info.sha256)
                 notify(context, "Mise à jour v${info.version} en cours de téléchargement…")
             } else {
                 notify(
