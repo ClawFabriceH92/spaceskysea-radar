@@ -37,10 +37,17 @@ class TrackingService : Service() {
         }
         createChannel()
         val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-        } else {
-            startForeground(NOTIF_ID, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            } else {
+                startForeground(NOTIF_ID, notification)
+            }
+        } catch (_: Exception) {
+            // Android 14+ refuse un service de localisation démarré depuis
+            // l'arrière-plan (démarrage système) sans permission « while in
+            // use » : on s'arrête proprement au lieu de planter.
+            stopSelf()
         }
     }
 
@@ -85,6 +92,19 @@ class TrackingService : Service() {
     companion object {
         private const val CHANNEL_ID = "spaceskysea_tracking"
         private const val NOTIF_ID = 42
+
+        /** Démarre le suivi si l'option est active et la permission accordée. */
+        fun startIfEnabled(context: Context) {
+            val settings = com.fabrice.spaceskysea.data.SettingsStore(context)
+            if (!settings.backgroundTrackingEnabled) return
+            if (androidx.core.content.ContextCompat.checkSelfPermission(
+                    context, android.Manifest.permission.ACCESS_FINE_LOCATION
+                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                return
+            }
+            runCatching { start(context) }
+        }
 
         fun start(context: Context) {
             val intent = Intent(context, TrackingService::class.java)

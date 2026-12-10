@@ -46,12 +46,17 @@ class MainActivity : ComponentActivity() {
             // La permission vient (peut-être) d'être accordée : démarre le GPS
             // sans attendre le prochain cycle du flux partagé
             com.fabrice.spaceskysea.data.opensky.AircraftFeed.get(this).retryLocationStart()
+            // Le suivi en arrière-plan pouvait être demandé avant la permission :
+            // le service s'auto-arrêtait alors et restait mort (rapport §2.8).
+            com.fabrice.spaceskysea.service.TrackingService.startIfEnabled(this)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         requestLocationPermissionsIfNeeded()
+        // Option active mais service tué (arrêt système, redémarrage) : on le relance
+        com.fabrice.spaceskysea.service.TrackingService.startIfEnabled(this)
         com.fabrice.spaceskysea.update.UpdateManager.start(this)
         setContent {
             SpaceSkySeaTheme {
@@ -135,7 +140,9 @@ fun SpaceSkySeaApp(
                 onBackgroundTrackingChanged = { enabled ->
                     if (enabled) {
                         onRequestBackgroundPermissions()
-                        com.fabrice.spaceskysea.service.TrackingService.start(context)
+                        // startIfEnabled attend la permission : si elle manque,
+                        // le callback de permission relancera le service.
+                        com.fabrice.spaceskysea.service.TrackingService.startIfEnabled(context)
                     } else {
                         com.fabrice.spaceskysea.service.TrackingService.stop(context)
                     }
