@@ -143,29 +143,39 @@ class OpenSkyRepository(private val settings: SettingsStore) {
         val url = "https://opensky-network.org/api/states/all" +
             "?lamin=$latMin&lomin=$lonMin&lamax=$latMax&lomax=$lonMax"
         val builder = Request.Builder().url(url).header("User-Agent", "SpaceSkySeaRadar/1.0")
-        val response = executeAuth(builder)
-        response.header("x-rate-limit-remaining")?.toIntOrNull()?.let { lastRateLimitRemaining = it }
+        // executeAuth() fait un appel réseau bloquant : hors ligne (mode avion,
+        // DNS mort, TLS refusé) il lève une IOException. Elle doit être
+        // rattrapée ICI, sinon elle remonte dans la coroutine du feed et ferme
+        // l'application au premier décrochage réseau.
         try {
-            when (response.code) {
-                200 -> {
-                    val body = response.body?.string() ?: return@withContext OpenSkyResult.Error("Réponse vide")
-                    // Filet de sécurité : même corrigé, un parseur ne doit jamais
-                    // pouvoir fermer l'application depuis une réponse serveur.
-                    try {
-                        OpenSkyResult.Success(OpenSkyParser.parseStates(body))
-                    } catch (t: Throwable) {
-                        OpenSkyResult.Error("Réponse OpenSky illisible : ${t.javaClass.simpleName}")
+            val response = executeAuth(builder)
+            response.header("x-rate-limit-remaining")?.toIntOrNull()?.let { lastRateLimitRemaining = it }
+            try {
+                when (response.code) {
+                    200 -> {
+                        val body = response.body?.string() ?: return@withContext OpenSkyResult.Error("Réponse vide")
+                        // Filet de sécurité : même corrigé, un parseur ne doit jamais
+                        // pouvoir fermer l'application depuis une réponse serveur.
+                        try {
+                            OpenSkyResult.Success(OpenSkyParser.parseStates(body))
+                        } catch (t: Throwable) {
+                            OpenSkyResult.Error("Réponse OpenSky illisible : ${t.javaClass.simpleName}")
+                        }
                     }
+                    429 -> OpenSkyResult.QuotaExceeded(
+                        response.header("x-rate-limit-retry-after-seconds")?.toLongOrNull()
+                    )
+                    else -> OpenSkyResult.Error("Erreur HTTP ${response.code}")
                 }
-                429 -> OpenSkyResult.QuotaExceeded(
-                    response.header("x-rate-limit-retry-after-seconds")?.toLongOrNull()
-                )
-                else -> OpenSkyResult.Error("Erreur HTTP ${response.code}")
+            } finally {
+                response.close()
             }
         } catch (e: IOException) {
             OpenSkyResult.Error(e.message ?: "Erreur réseau")
-        } finally {
-            response.close()
+        } catch (e: Exception) {
+            // Filet supplémentaire : IllegalArgumentException d'OkHttp (URL),
+            // SecurityException, etc. — aucun de ces cas ne doit tuer l'app.
+            OpenSkyResult.Error("Erreur réseau : ${e.javaClass.simpleName}")
         }
     }
 

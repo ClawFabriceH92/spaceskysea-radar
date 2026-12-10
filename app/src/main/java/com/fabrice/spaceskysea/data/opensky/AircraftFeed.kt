@@ -5,6 +5,7 @@ import com.fabrice.spaceskysea.data.Aircraft
 import com.fabrice.spaceskysea.data.SettingsStore
 import com.fabrice.spaceskysea.data.UserPosition
 import com.fabrice.spaceskysea.data.location.LocationRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -70,7 +71,18 @@ class AircraftFeed private constructor(context: Context) {
             while (isActive) {
                 // La permission a pu être accordée après le démarrage
                 location.start(onLocation)
-                delay(refreshOnce())
+                // Une exception imprévue (réseau, parsing, préférence corrompue)
+                // ne doit pas tuer la boucle : sinon le radar reste figé pour
+                // de bon jusqu'au prochain lancement de l'application.
+                val waitMs = try {
+                    refreshOnce()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    _state.value = _state.value.copy(loading = false)
+                    settings.refreshMs
+                }
+                delay(waitMs.coerceAtLeast(MIN_INTERVAL_MS))
             }
         }
     }
@@ -134,6 +146,9 @@ class AircraftFeed private constructor(context: Context) {
     }
 
     companion object {
+        /** Plancher absolu entre deux requêtes, quoi que dise la préférence. */
+        private const val MIN_INTERVAL_MS = 5_000L
+
         @Volatile
         private var instance: AircraftFeed? = null
 
