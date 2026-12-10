@@ -276,7 +276,7 @@ fun SettingsScreen(
 
         Text(
             "Données : OpenSky Network (avions) · AISstream.io (navires)\n" +
-                "Carte : © OpenStreetMap contributors © CARTO\n" +
+                "Carte : © OpenStreetMap contributors\n" +
                 "github.com/ClawFabriceH92/spaceskysea-radar",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -211,7 +211,7 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
     /**
      * Départ/arrivée : les avions les plus proches d'abord, puis balayage en
      * arrière-plan de proche en proche jusqu'au rayon configuré ([all] est
-     * déjà trié par distance et borné par le paramétrage). Espacé de 2 s,
+     * déjà trié par distance et borné par le paramétrage). Espacé de 3 s,
      * mise à jour progressive de l'UI, et arrêt immédiat pendant le cooldown
      * imposé par le serveur (429 sur l'API itinéraire).
      */
@@ -238,7 +238,7 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
                 routesCache[t.icao24] = route
                 mergeRoutesIntoState()
             }
-            delay(3000) // espacement large : ménage les fournisseurs
+            delay(ROUTE_SPACING_MS) // espacement large : ménage les fournisseurs
         }
     }
 
@@ -313,5 +313,8 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
     companion object {
         const val CONE_HALF_ANGLE = 45f
         private const val SMOOTH_K = 0.25f
+
+        /** Espacement des requêtes d'itinéraire (le commentaire disait 2 s). */
+        private const val ROUTE_SPACING_MS = 3_000L
     }
 }

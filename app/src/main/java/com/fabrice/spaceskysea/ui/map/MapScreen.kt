@@ -417,11 +417,13 @@ fun MapScreen(modifier: Modifier = Modifier, vm: MapViewModel = viewModel()) {
                                 )
                             }
                             else -> {
+                                // ADSBdb est la source primaire et ne demande
+                                // aucune clé : l'absence d'itinéraire n'est pas
+                                // un problème de credentials (rapport §2.6).
+                                val retryAt = vm.routeRetryAtMs
                                 Text(
-                                    if (settings.hasOpenSkyCredentials)
-                                        "🛫 Itinéraire inconnu pour ce vol (pas d'estimation OpenSky)"
-                                    else
-                                        "🛫 Itinéraire : non disponible (importez credentials.json dans Paramètres pour l'activer)",
+                                    "🛫 Itinéraire inconnu pour ce vol (indicatif absent d'ADSBdb et d'OpenSky)." +
+                                        if (retryAt > 0) " Nouvelle tentative ${retryDelayText(retryAt)}." else "",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.outline,
                                 )
