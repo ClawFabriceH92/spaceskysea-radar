@@ -65,8 +65,8 @@ android {
         applicationId = "com.fabrice.spaceskysea"
         minSdk = 26
         targetSdk = 35
-        versionCode = 29
-        versionName = "1.3.0"
+        versionCode = 30
+         = "1.3.1"
     }
 
     signingConfigs {
