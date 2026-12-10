@@ -142,6 +142,14 @@ object AirlineTable {
         val already = Regex("^([A-Z]{3})\\s*([0-9]{1,4})$").find(clean)
         if (already != null) return "${already.groupValues[1]}${already.groupValues[2]}"
 
+        // Code compagnie à 2 lettres (AF 1234, BF720) : présent dans TABLE mais
+        // impossible à faire matcher par la regex à trois groupes, qui exige un
+        // nom de compagnie devant le code (rapport §2.4).
+        val court = Regex("^([A-Z]{2})\\s*([0-9]{1,4})$").find(clean)
+        if (court != null) {
+            TABLE[court.groupValues[1].lowercase()]?.let { return "$it${court.groupValues[2]}" }
+        }
+
         val m = Regex("^([A-Z ]+?)\\s+([A-Z]{1,3})\\s*([0-9]{1,4})$").find(clean)
             ?: return null
         val company = m.groupValues[1].trim().lowercase()

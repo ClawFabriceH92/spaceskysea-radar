@@ -128,6 +128,15 @@ class AirlineTableTest {
     }
 
     @Test
+    fun `code IATA a deux lettres seul resolu par la table`() {
+        // « AF » + numéro : l'entrée TABLE existe mais la regex à trois groupes
+        // ne pouvait pas la produire (rapport §2.4).
+        assertEquals("AFR1234", AirlineTable.resolveCallsign("AF 1234"))
+        assertEquals("AFR1234", AirlineTable.resolveCallsign("AF1234"))
+        assertEquals("BAW117", AirlineTable.resolveCallsign("BA 117"))
+    }
+
+    @Test
     fun `compagnies francaises ajoutees`() {
         assertEquals("CRL731", AirlineTable.resolveCallsign("Corsair SS731"))
         assertEquals("FBU720", AirlineTable.resolveCallsign("French Bee BF720"))
