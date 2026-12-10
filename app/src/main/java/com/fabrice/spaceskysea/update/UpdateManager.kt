@@ -25,7 +25,8 @@ import kotlinx.coroutines.launch
 object UpdateManager {
 
     private const val CHANNEL_ID = "updates"
-    private const val NOTIF_ID = 42
+    /** 42 est déjà la notification permanente du suivi GPS (TrackingService). */
+    private const val NOTIF_ID = 43
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
