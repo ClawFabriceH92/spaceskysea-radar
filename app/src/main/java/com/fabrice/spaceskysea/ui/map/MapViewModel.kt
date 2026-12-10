@@ -77,6 +77,13 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                 publishExtrapolated()
             }
         }
+        // État de la socket AIS : sans cela, une connexion morte laissait des
+        // navires figés sans que l'UI puisse le signaler (rapport §2.11).
+        viewModelScope.launch {
+            ais.connectedState.collect { connecte ->
+                _radar.value = _radar.value.copy(aisConnected = connecte)
+            }
+        }
         // Le flux AISstream est poussé : le repository fusionne et renvoie la
         // liste complète des navires vus récemment (dédupliqués par MMSI)
         ais.start(

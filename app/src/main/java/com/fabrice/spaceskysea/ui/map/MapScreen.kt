@@ -467,6 +467,9 @@ private fun SpeedBanner(
             if (!settings.hasAisstreamKey && settings.vesselLayerEnabled) {
                 Spacer(Modifier.width(10.dp))
                 Text("⚠️ Clé AISstream manquante", color = Color(0xFFFFEB3B), fontSize = 12.sp)
+            } else if (settings.hasAisstreamKey && settings.vesselLayerEnabled && !radar.aisConnected) {
+                Spacer(Modifier.width(10.dp))
+                Text("⚠️ AIS déconnecté", color = Color(0xFFFFEB3B), fontSize = 12.sp)
             }
         }
     }
