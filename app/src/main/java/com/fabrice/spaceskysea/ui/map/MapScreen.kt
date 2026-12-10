@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -108,6 +109,10 @@ fun MapScreen(modifier: Modifier = Modifier, vm: MapViewModel = viewModel()) {
     val context = LocalContext.current
     val settings = remember { SettingsStore(context) }
     val holder = remember { OverlayHolder() }
+    // Densité réelle de l'écran : l'ancien facteur 2,75 était la densité
+    // xxhdpi codée en dur, faux sur mdpi comme sur xxxhdpi (rapport §2.13).
+    val density = LocalDensity.current
+    fun px(v: Int): Int = with(density) { v.dp.roundToPx() }
 
     var mapView by remember { mutableStateOf<MapView?>(null) }
     var selectedAircraft by remember { mutableStateOf<Aircraft?>(null) }
@@ -191,7 +196,7 @@ fun MapScreen(modifier: Modifier = Modifier, vm: MapViewModel = viewModel()) {
                             // osmdroid tourne les icônes en sens antihoraire :
                             // le cap (horaire) doit être inversé.
                             m.rotation = -(ac.heading ?: 0f)
-                            m.icon = holder.aircraftIcon(mv.context, sizePx(sizeFromSpeed(ac.velocityMs)), color)
+                            m.icon = holder.aircraftIcon(mv.context, px(sizeFromSpeed(ac.velocityMs)), color)
                             m.title = ac.callsign.ifEmpty { ac.icao24 }
                             m.setOnMarkerClickListener { _, _ ->
                                 selectedAircraft = ac
@@ -221,7 +226,7 @@ fun MapScreen(modifier: Modifier = Modifier, vm: MapViewModel = viewModel()) {
                             val m = holder.vesselMarkers.getOrPut(v.mmsi) {
                                 Marker(mv).also {
                                     it.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                                    it.icon = holder.vesselIcon(mv.context, sizePx(20))
+                                    it.icon = holder.vesselIcon(mv.context, px(20))
                                     mv.overlays.add(it)
                                 }
                             }
@@ -248,7 +253,7 @@ fun MapScreen(modifier: Modifier = Modifier, vm: MapViewModel = viewModel()) {
                 if (pos.hasFix) {
                     val me = holder.userMarker ?: Marker(mv).also {
                         it.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                        it.icon = drawUserDot(mv.context, sizePx(16), SkyBlue)
+                        it.icon = drawUserDot(mv.context, px(16), SkyBlue)
                         it.setOnMarkerClickListener { _, _ -> true }
                         holder.userMarker = it
                         mv.overlays.add(it)
@@ -509,8 +514,6 @@ private fun sizeFromSpeed(velocityMs: Float?): Int = when {
     velocityMs < 200f -> 28    // moyen (290-720 km/h)
     else -> 38                 // rapide (> 720 km/h) : gros appareil
 }
-
-private fun sizePx(dp: Int): Int = (dp * 2.75f).toInt()
 
 /** Point bleu pour la position de l'utilisateur (cercle plein + liseré blanc). */
 private fun drawUserDot(context: Context, size: Int, color: Color): Drawable {
