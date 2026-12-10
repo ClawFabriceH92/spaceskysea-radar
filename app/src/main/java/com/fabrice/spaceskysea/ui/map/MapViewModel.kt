@@ -3,18 +3,14 @@ package com.fabrice.spaceskysea.ui.map
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.fabrice.spaceskysea.data.Aircraft
-import com.fabrice.spaceskysea.data.GeoUtils
 import com.fabrice.spaceskysea.data.RadarState
 import com.fabrice.spaceskysea.data.SettingsStore
 import com.fabrice.spaceskysea.data.UserPosition
 import com.fabrice.spaceskysea.data.ais.AisstreamRepository
 import com.fabrice.spaceskysea.data.opensky.AircraftFeed
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class MapViewModel(application: Application) : AndroidViewModel(application) {
@@ -51,16 +47,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     // Cache des itinéraires partagé avec les Jumelles (rempli en arrière-plan)
     private val routesCache = feed.routesCache
 
-    // Base d'extrapolation : dernière liste reçue d'OpenSky + son horodatage
-    private var baseAircraft: List<Aircraft> = emptyList()
-    private var baseTimeMs = 0L
-
     init {
         // Avions : flux partagé — une seule requête OpenSky pour toute l'app
         viewModelScope.launch {
             feed.state.collect { f ->
-                baseAircraft = f.aircraft
-                if (f.lastUpdateMs > 0) baseTimeMs = f.lastUpdateMs
                 _radar.value = _radar.value.copy(
                     aircraft = f.aircraft,
                     aircraftCount = f.aircraft.size,
@@ -76,15 +66,6 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                 ais.ensureConnected(
                     pos.latitude, pos.longitude, settings.vesselRadiusKm.toDouble()
                 )
-            }
-        }
-        // Fluidité : entre deux rafraîchissements OpenSky, chaque avion avance
-        // chaque seconde selon sa vitesse et son cap (dead reckoning), comme
-        // sur les grands radars de vols — sans requête supplémentaire.
-        viewModelScope.launch {
-            while (isActive) {
-                delay(1000)
-                publishExtrapolated()
             }
         }
         // État de la socket AIS : sans cela, une connexion morte laissait des
@@ -107,30 +88,6 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                 lastUpdateMs = System.currentTimeMillis(),
             )
         }
-    }
-
-    /** Avance chaque avion en vol selon (vitesse, cap) depuis le dernier lot. */
-    private fun publishExtrapolated() {
-        val base = baseAircraft
-        if (base.isEmpty() || baseTimeMs == 0L) return
-        val dt = ((System.currentTimeMillis() - baseTimeMs) / 1000.0)
-            .coerceIn(0.0, 120.0) // données trop vieilles : on fige
-        if (dt <= 0.5) return
-        val moved = base.map { ac ->
-            val v = ac.velocityMs
-            val h = ac.heading
-            if (ac.onGround || v == null || v < 1f || h == null ||
-                ac.latitude == null || ac.longitude == null
-            ) {
-                ac
-            } else {
-                val (lat, lon) = GeoUtils.offsetPosition(
-                    ac.latitude, ac.longitude, h.toDouble(), v * dt
-                )
-                ac.copy(latitude = lat, longitude = lon)
-            }
-        }
-        _radar.value = _radar.value.copy(aircraft = moved)
     }
 
     /** Prochain instant où les itinéraires redeviennent disponibles (0 = OK). */
