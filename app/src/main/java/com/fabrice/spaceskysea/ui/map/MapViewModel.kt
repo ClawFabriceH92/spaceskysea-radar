@@ -35,6 +35,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private val _routeLoading = MutableStateFlow(false)
     val routeLoading: StateFlow<Boolean> = _routeLoading.asStateFlow()
 
+    /** Avion dont l'itinéraire est en cours de chargement (0 = aucun). */
+    private var routeRequestIcao: String? = null
+
     // Cache des itinéraires partagé avec les Jumelles (rempli en arrière-plan)
     private val routesCache = feed.routesCache
 
@@ -120,14 +123,20 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     /** Charge l'itinéraire (départ → arrivée) d'un avion au tap. */
     fun loadAircraftRoute(icao24: String, callsign: String) {
         routesCache[icao24]?.let {
+            routeRequestIcao = null
             _selectedRoute.value = it
             _routeLoading.value = false
             return
         }
+        // Identité de la requête : deux taps rapides lancent deux appels et le
+        // premier revenu pouvait afficher l'itinéraire du mauvais avion
+        // (action « moyen » du top 5 du rapport).
+        routeRequestIcao = icao24
         _selectedRoute.value = null
         _routeLoading.value = true
         viewModelScope.launch {
             val route = feed.routes.fetchRoute(callsign, icao24)
+            if (routeRequestIcao != icao24) return@launch // un autre avion a été sélectionné
             if (route != null && route.first != "LIMIT") routesCache[icao24] = route
             _selectedRoute.value = route
             _routeLoading.value = false
@@ -135,6 +144,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearSelectedRoute() {
+        routeRequestIcao = null
         _selectedRoute.value = null
         _routeLoading.value = false
     }

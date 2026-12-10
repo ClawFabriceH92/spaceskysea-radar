@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 
 data class Target(
     val label: String,
+    val callsign: String = "",   // indicatif réel (vide si inconnu), distinct du label affiché
     val bearing: Float,      // relèvement depuis l'utilisateur (0=N, 90=E)
     val distanceKm: Float,
     val altitudeMeters: Float?,
@@ -178,6 +179,7 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
                 val phase = phaseOf(ac)
                 Target(
                     label = ac.callsign.ifEmpty { ac.icao24 },
+                    callsign = ac.callsign,
                     bearing = bearing,
                     distanceKm = dist,
                     altitudeMeters = ac.altitudeMeters,
@@ -221,7 +223,11 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
         }.take(20)
         for (t in missing) {
             if (feed.routes.allSourcesBlocked) break
-            val route = feed.routes.fetchRoute(t.label, t.icao24)
+            // Le label retombe sur l'icao24 quand le callsign est vide : le
+            // passer comme indicatif faisait répondre 404 à ADSBdb, traité
+            // comme définitif, et l'itinéraire OpenSky n'était jamais tenté
+            // (rapport §2.5).
+            val route = feed.routes.fetchRoute(t.callsign, t.icao24)
             // Marqué « tenté » seulement après une requête COMPLÈTE : une
             // annulation ne doit pas consommer la garde de 5 min
             routesAttemptedAt[t.icao24] = System.currentTimeMillis()
