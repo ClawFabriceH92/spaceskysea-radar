@@ -2,6 +2,8 @@ package com.fabrice.spaceskysea.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 import kotlin.math.roundToInt
 
 /**
@@ -10,16 +12,55 @@ import kotlin.math.roundToInt
  * - fréquence de rafraîchissement avions (s)
  * - unité de vitesse
  * - couches activées
- * - clés API optionnelles (OpenSky OAuth2, AISstream)
+ * - clés API optionnelles (OpenSky OAuth2, AISstream) — stockées chiffrées
  * - suivi en arrière-plan (Foreground Service), désactivé par défaut
  * - fond de carte (OSM standard / OpenTopoMap)
  */
 class SettingsStore(context: Context) {
 
+    private val appContext = context.applicationContext
     private val prefs: SharedPreferences =
-        context.getSharedPreferences("spaceskysea_settings", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("spaceskysea_settings", Context.MODE_PRIVATE)
+
+    /**
+     * Secrets dans un fichier chiffré par le Keystore Android : ni adb backup,
+     * ni appareil rooté ne peuvent les lire en clair (rapport §4.1). Si le
+     * Keystore est indisponible (rare : appareil sans clé matérielle utilisable),
+     * on retombe sur les préférences historiques pour ne pas perdre les clés.
+     */
+    private val secretPrefs: SharedPreferences = runCatching {
+        val masterKey = MasterKey.Builder(appContext)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+        EncryptedSharedPreferences.create(
+            appContext,
+            "spaceskysea_secrets",
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+        )
+    }.getOrElse { prefs }
+
+    init {
+        migrerSecretsEnClair()
+    }
+
+    /** Recopie les clés écrites en clair par les versions précédentes, puis les efface. */
+    private fun migrerSecretsEnClair() {
+        if (secretPrefs === prefs) return
+        val cles = listOf(CLE_CID, CLE_CSECRET, CLE_AIS_KEY).filter { prefs.contains(it) }
+        if (cles.isEmpty()) return
+        secretPrefs.edit().apply {
+            cles.forEach { putString(it, prefs.getString(it, "").orEmpty()) }
+        }.apply()
+        prefs.edit().apply { cles.forEach { remove(it) } }.apply()
+    }
 
     companion object {
+        private const val CLE_CID = "opensky_cid"
+        private const val CLE_CSECRET = "opensky_csecret"
+        private const val CLE_AIS_KEY = "aisstream_key"
+
         const val RADIUS_AIRCRAFT_DEFAULT = 50
         const val RADIUS_VESSEL_DEFAULT = 25
         const val REFRESH_MS_DEFAULT = 25_000L
@@ -56,16 +97,16 @@ class SettingsStore(context: Context) {
         set(v) = prefs.edit().putBoolean("layer_vessel", v).apply()
 
     var openskyClientId: String
-        get() = prefs.getString("opensky_cid", "") ?: ""
-        set(v) = prefs.edit().putString("opensky_cid", v.trim()).apply()
+        get() = secretPrefs.getString(CLE_CID, "") ?: ""
+        set(v) = secretPrefs.edit().putString(CLE_CID, v.trim()).apply()
 
     var openskyClientSecret: String
-        get() = prefs.getString("opensky_csecret", "") ?: ""
-        set(v) = prefs.edit().putString("opensky_csecret", v.trim()).apply()
+        get() = secretPrefs.getString(CLE_CSECRET, "") ?: ""
+        set(v) = secretPrefs.edit().putString(CLE_CSECRET, v.trim()).apply()
 
     var aisstreamKey: String
-        get() = prefs.getString("aisstream_key", "") ?: ""
-        set(v) = prefs.edit().putString("aisstream_key", v.trim()).apply()
+        get() = secretPrefs.getString(CLE_AIS_KEY, "") ?: ""
+        set(v) = secretPrefs.edit().putString(CLE_AIS_KEY, v.trim()).apply()
 
     var backgroundTrackingEnabled: Boolean
         get() = prefs.getBoolean("background_tracking", false)
