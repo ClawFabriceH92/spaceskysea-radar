@@ -63,26 +63,40 @@ class SettingsStore(context: Context) {
 
         const val RADIUS_AIRCRAFT_DEFAULT = 50
         const val RADIUS_VESSEL_DEFAULT = 25
-        const val REFRESH_MS_DEFAULT = 25_000L
+
+        /** 25 s épuisait le quota anonyme OpenSky (400/j) en ~2 h 45 (rapport §2.7). */
+        const val REFRESH_MS_DEFAULT = 60_000L
         const val MAX_RADIUS_KM = 200
 
         val AIRCRAFT_RADII = listOf(25, 50, 100, 200)
         val VESSEL_RADII = listOf(5, 10, 25, 50)
-        val REFRESH_OPTIONS_SECONDS = listOf(10, 15, 25, 30, 60)
+        val REFRESH_OPTIONS_SECONDS = listOf(10, 15, 25, 30, 60, 120)
         val SPEED_UNITS = listOf("kmh", "knots", "mph")
+
+        private val REFRESH_MIN_MS = REFRESH_OPTIONS_SECONDS.first() * 1000L
+        private val REFRESH_MAX_MS = REFRESH_OPTIONS_SECONDS.last() * 1000L
     }
 
     var aircraftRadiusKm: Int
         get() = prefs.getInt("aircraft_radius", RADIUS_AIRCRAFT_DEFAULT)
-        set(v) = prefs.edit().putInt("aircraft_radius", v.coerceIn(5, MAX_RADIUS_KM)).apply()
+            .coerceIn(AIRCRAFT_RADII.first(), AIRCRAFT_RADII.last())
+        set(v) = prefs.edit()
+            .putInt("aircraft_radius", v.coerceIn(AIRCRAFT_RADII.first(), AIRCRAFT_RADII.last()))
+            .apply()
 
     var vesselRadiusKm: Int
         get() = prefs.getInt("vessel_radius", RADIUS_VESSEL_DEFAULT)
-        set(v) = prefs.edit().putInt("vessel_radius", v.coerceIn(5, MAX_RADIUS_KM)).apply()
+            .coerceIn(VESSEL_RADII.first(), VESSEL_RADII.last())
+        set(v) = prefs.edit()
+            .putInt("vessel_radius", v.coerceIn(VESSEL_RADII.first(), VESSEL_RADII.last()))
+            .apply()
 
     var refreshMs: Long
         get() = prefs.getLong("refresh_ms", REFRESH_MS_DEFAULT)
-        set(v) = prefs.edit().putLong("refresh_ms", v).apply()
+            .coerceIn(REFRESH_MIN_MS, REFRESH_MAX_MS)
+        set(v) = prefs.edit()
+            .putLong("refresh_ms", v.coerceIn(REFRESH_MIN_MS, REFRESH_MAX_MS))
+            .apply()
 
     var speedUnit: String
         get() = prefs.getString("speed_unit", "kmh") ?: "kmh"
