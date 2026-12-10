@@ -73,8 +73,8 @@ object UpdateChecker {
 
     /** 1 if a > b, -1 if a < b, 0 if equal. Segment-by-segment numeric compare. */
     fun compareVersions(a: String, b: String): Int {
-        val pa = a.split(".").map { it.toIntOrNull() ?: 0 }
-        val pb = b.split(".").map { it.toIntOrNull() ?: 0 }
+        val pa = normaliser(a).split(".").map { it.toIntOrNull() ?: 0 }
+        val pb = normaliser(b).split(".").map { it.toIntOrNull() ?: 0 }
         val n = maxOf(pa.size, pb.size)
         for (i in 0 until n) {
             val va = pa.getOrElse(i) { 0 }
@@ -83,5 +83,16 @@ object UpdateChecker {
             if (va < vb) return -1
         }
         return 0
+    }
+
+    /**
+     * Forme comparable d'une version : « v1.3.0 », « 1.3.0-debug » et
+     * « 1.3.0 » doivent être égales, sinon un build debug se re-télécharge à
+     * chaque lancement (rapport §1.3, §8.4).
+     */
+    private fun normaliser(version: String): String {
+        var v = version.trim()
+        if (v.startsWith("v", ignoreCase = true)) v = v.substring(1)
+        return v.substringBefore('-').substringBefore('+')
     }
 }

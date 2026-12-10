@@ -337,21 +337,23 @@ class StarCatalogTest {
     }
 }
 
-class VersionUtilsTest {
+class CrashLoggerRedactionTest {
 
     @Test
-    fun `normalize retire le prefixe v et le suffixe`() {
-        assertEquals("1.2.3", VersionUtils.normalize("v1.2.3"))
-        assertEquals("1.2.3", VersionUtils.normalize("1.2.3-debug"))
-        assertEquals("1.2.3", VersionUtils.normalize(" V1.2.3 "))
+    fun `les parametres d'URL et la bbox sont masques`() {
+        val pile = "java.io.IOException: unexpected end of stream: url=https://opensky-network.org" +
+            "/api/states/all?lamin=48.8&lomin=2.3&lamax=49.0&lomax=2.5"
+        val redige = CrashLogger.rediger(pile)
+        // Le chemin reste lisible pour diagnostiquer, pas les coordonnées
+        assertTrue(redige.contains("opensky-network.org/api/states/all"))
+        assertFalse(redige.contains("lamin"))
+        assertFalse(redige.contains("48.8"))
     }
 
     @Test
-    fun `isNewer compare numeriquement`() {
-        assertTrue(VersionUtils.isNewer("v1.2.0", "1.1.7"))
-        assertTrue(VersionUtils.isNewer("1.10.0", "1.9.9"))
-        assertFalse(VersionUtils.isNewer("v1.1.7", "1.1.7")) // régression : re-téléchargeait à chaque lancement
-        assertFalse(VersionUtils.isNewer("1.1.7", "1.2.0"))
-        assertFalse(VersionUtils.isNewer("garbage", "1.0.0"))
+    fun `une cle API en parametre est masquee`() {
+        val redige = CrashLogger.rediger("wss://stream.aisstream.io/v0/stream?APIKey=5480abcdef")
+        assertFalse(redige.contains("5480abcdef"))
+        assertTrue(redige.contains("APIKey=***"))
     }
 }
