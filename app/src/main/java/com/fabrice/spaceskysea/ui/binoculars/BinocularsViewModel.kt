@@ -159,6 +159,7 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun rebuildTargets(f: AircraftFeed.FeedState) {
         val pos = _state.value.position
+        val rayonKm = settings.aircraftRadiusKm.toFloat()
         val all = f.aircraft.filter { it.latitude != null && it.longitude != null }
             .distinctBy { it.icao24 } // clé des listes UI : jamais de doublon
             .map { ac ->
@@ -188,6 +189,7 @@ class BinocularsViewModel(application: Application) : AndroidViewModel(applicati
                     destinationAirport = route?.second,
                 )
             }
+            .filter { it.distanceKm <= rayonKm }
             .sortedBy { it.distanceKm }
         // Purge l'historique des distances des avions disparus
         lastDistance.keys.retainAll(all.map { it.icao24 }.toSet())

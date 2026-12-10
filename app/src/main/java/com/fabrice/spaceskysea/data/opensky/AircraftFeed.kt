@@ -2,6 +2,7 @@ package com.fabrice.spaceskysea.data.opensky
 
 import android.content.Context
 import com.fabrice.spaceskysea.data.Aircraft
+import com.fabrice.spaceskysea.data.GeoUtils
 import com.fabrice.spaceskysea.data.SettingsStore
 import com.fabrice.spaceskysea.data.UserPosition
 import com.fabrice.spaceskysea.data.location.LocationRepository
@@ -104,8 +105,18 @@ class AircraftFeed private constructor(context: Context) {
         val authFailed = repository.lastAuthState == OpenSkyAuthState.FAILED
         return when (result) {
             is OpenSkyResult.Success -> {
+                // La bbox OpenSky est un rectangle : un avion à 50 km au
+                // nord-est est en réalité à 70 km. Elle reste le sur-ensemble
+                // de la requête, mais l'UI n'annonce qu'un cercle (rapport §2.2).
+                val rayonKm = settings.aircraftRadiusKm.toDouble()
+                val dansLeRayon = result.aircraft.filter { ac ->
+                    val lat = ac.latitude
+                    val lon = ac.longitude
+                    lat == null || lon == null ||
+                        GeoUtils.distanceKm(pos.latitude, pos.longitude, lat, lon) <= rayonKm
+                }
                 _state.value = FeedState(
-                    aircraft = result.aircraft,
+                    aircraft = dansLeRayon,
                     lastUpdateMs = now,
                     loading = false,
                     rateLimitRemaining = repository.lastRateLimitRemaining,
