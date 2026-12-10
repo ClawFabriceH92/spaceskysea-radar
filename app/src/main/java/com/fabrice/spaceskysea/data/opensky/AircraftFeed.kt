@@ -29,7 +29,8 @@ import kotlinx.coroutines.launch
  * Gestion du quota :
  * - 429 → attend le délai exact demandé par le serveur
  *   (X-Rate-Limit-Retry-After-Seconds), exposé via [FeedState.blockedUntilMs]
- * - quota du jour presque épuisé → l'intervalle s'étire automatiquement
+ * - cadence dérivée de x-rate-limit-remaining : le quota du jour est réparti
+ *   sur 24 h et l'intervalle ne descend jamais sous la préférence utilisateur
  */
 class AircraftFeed private constructor(context: Context) {
 
@@ -135,19 +136,28 @@ class AircraftFeed private constructor(context: Context) {
         }
     }
 
-    /** Étire l'intervalle quand le quota du jour s'épuise (le préserve). */
+    /**
+     * Cadence dérivée du quota restant : l'API renvoie x-rate-limit-remaining,
+     * on le lisse sur la fenêtre journalière (400 req/jour anonyme → ~216 s).
+     * L'ancien palier (< 50 restantes) ne protégeait que les 5 dernières
+     * minutes de quota (rapport §2.7).
+     */
     private fun stretchedInterval(): Long {
         val remaining = repository.lastRateLimitRemaining ?: return settings.refreshMs
-        return when {
-            remaining < 10 -> maxOf(settings.refreshMs, 180_000L)
-            remaining < 50 -> maxOf(settings.refreshMs, 60_000L)
-            else -> settings.refreshMs
-        }
+        if (remaining <= 0) return MAX_INTERVAL_MS
+        val budgetMs = QUOTA_WINDOW_MS / remaining
+        return budgetMs.coerceIn(settings.refreshMs, MAX_INTERVAL_MS)
     }
 
     companion object {
         /** Plancher absolu entre deux requêtes, quoi que dise la préférence. */
         private const val MIN_INTERVAL_MS = 5_000L
+
+        /** Plafond quand le quota est presque épuisé. */
+        private const val MAX_INTERVAL_MS = 15 * 60_000L
+
+        /** Fenêtre du quota OpenSky : 86 400 000 ms / requêtes restantes. */
+        private const val QUOTA_WINDOW_MS = 86_400_000L
 
         @Volatile
         private var instance: AircraftFeed? = null
