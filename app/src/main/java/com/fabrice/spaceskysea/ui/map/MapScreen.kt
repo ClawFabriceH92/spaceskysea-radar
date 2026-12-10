@@ -115,13 +115,22 @@ fun MapScreen(modifier: Modifier = Modifier, vm: MapViewModel = viewModel()) {
 
     DisposableEffect(Unit) {
         onDispose {
+            // Mémorise la caméra avant de détruire la vue (changement d'onglet)
+            mapView?.let { mv ->
+                val centre = mv.mapCenter
+                vm.mapCenterLat = centre.latitude
+                vm.mapCenterLon = centre.longitude
+                vm.mapZoom = mv.zoomLevelDouble
+            }
             mapView?.onDetach()
         }
     }
 
-    // Recentrage automatique sur la position GPS dès le premier fix
-    LaunchedEffect(pos.hasFix) {
-        if (pos.hasFix) {
+    // Recentrage automatique sur la position GPS au premier fix seulement :
+    // sinon chaque retour sur l'onglet écrasait la caméra restaurée.
+    LaunchedEffect(pos.hasFix, mapView) {
+        if (pos.hasFix && !vm.initialCenterDone && mapView != null) {
+            vm.initialCenterDone = true
             mapView?.controller?.animateTo(GeoPoint(pos.latitude, pos.longitude), 13.0, 600L)
         }
     }
@@ -137,7 +146,15 @@ fun MapScreen(modifier: Modifier = Modifier, vm: MapViewModel = viewModel()) {
                 Configuration.getInstance().userAgentValue = "SpaceSkySeaRadar/1.0"
                 val mv = MapView(ctx)
                 mv.setTileSource(OsmStandardSource())
-                mv.controller.setZoom(11.0)
+                val lat = vm.mapCenterLat
+                val lon = vm.mapCenterLon
+                if (lat != null && lon != null) {
+                    // Caméra restaurée telle qu'elle était au dernier passage
+                    mv.controller.setCenter(GeoPoint(lat, lon))
+                    mv.controller.setZoom(vm.mapZoom)
+                } else {
+                    mv.controller.setZoom(11.0)
+                }
                 mv.setMultiTouchControls(true)
                 mv.overlays.add(CopyrightOverlay(ctx))
                 mv.onResume()

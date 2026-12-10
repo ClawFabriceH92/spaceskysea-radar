@@ -38,6 +38,16 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     /** Avion dont l'itinéraire est en cours de chargement (0 = aucun). */
     private var routeRequestIcao: String? = null
 
+    /**
+     * Caméra osmdroid conservée entre deux passages sur l'onglet Carte : le
+     * MapView est détruit à chaque changement d'onglet, et le zoom/centre
+     * repartaient de zéro (rapport §2.12).
+     */
+    var mapCenterLat: Double? = null
+    var mapCenterLon: Double? = null
+    var mapZoom: Double = 11.0
+    var initialCenterDone: Boolean = false
+
     // Cache des itinéraires partagé avec les Jumelles (rempli en arrière-plan)
     private val routesCache = feed.routesCache
 
