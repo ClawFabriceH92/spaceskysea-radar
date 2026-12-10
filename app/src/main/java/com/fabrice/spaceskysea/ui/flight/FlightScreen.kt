@@ -23,6 +23,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.fabrice.spaceskysea.data.TrackedFlight
+import com.fabrice.spaceskysea.data.flight.FlightLookupResult
 import com.fabrice.spaceskysea.data.flight.FlightRepository
 import com.fabrice.spaceskysea.data.opensky.AircraftFeed
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +40,7 @@ data class FlightUiState(
 class FlightViewModel(application: Application) : AndroidViewModel(application) {
 
     private val feed = AircraftFeed.get(application)
+    private val settings = com.fabrice.spaceskysea.data.SettingsStore(application)
     private val repo = FlightRepository(feed.repository)
 
     private val _state = MutableStateFlow(FlightUiState())
@@ -47,16 +49,37 @@ class FlightViewModel(application: Application) : AndroidViewModel(application) 
     fun search(company: String, number: String) {
         viewModelScope.launch {
             _state.value = FlightUiState(searching = true)
+            // La position par défaut (Paris) sert de centre tant que le GPS n'a
+            // pas de fix ; le rayon part du réglage utilisateur.
             val pos = feed.userPosition.value
-            val result = if (pos.hasFix) {
-                repo.resolveFlight(company, number, pos.latitude, pos.longitude)
-            } else {
-                repo.resolveFlight(company, number)
-            }
-            _state.value = if (result != null) {
-                FlightUiState(flight = result)
-            } else {
-                FlightUiState(error = "Vol introuvable dans la zone (rayon ~800 km). Vérifiez la compagnie et le numéro (ex : Air France AF1234) — le vol doit être en l'air ou au sol avec transpondeur actif.")
+            val result = repo.resolveFlight(
+                company = company,
+                number = number,
+                centerLat = pos.latitude,
+                centerLon = pos.longitude,
+                radiusKm = settings.aircraftRadiusKm.toDouble(),
+            )
+            _state.value = when (result) {
+                is FlightLookupResult.Found -> FlightUiState(flight = result.flight)
+                is FlightLookupResult.NotFound -> FlightUiState(
+                    error = "Vol introuvable dans la zone balayée (rayon ${result.radiusKm.toInt()} km). " +
+                        "Vérifiez le numéro (ex : Air France AF1234) — le vol doit être en l'air " +
+                        "ou au sol avec transpondeur actif."
+                )
+                FlightLookupResult.UnknownAirline -> FlightUiState(
+                    error = "Compagnie non reconnue : saisissez son nom complet (Air France) " +
+                        "ou son code IATA/ICAO (AF, AFR)."
+                )
+                is FlightLookupResult.QuotaExceeded -> {
+                    val attente = result.retryAfterSec?.let {
+                        " Réessayez dans ${(it / 60).coerceAtLeast(1)} min."
+                    }.orEmpty()
+                    FlightUiState(error = "Quota OpenSky atteint : la recherche est momentanément " +
+                        "indisponible.$attente")
+                }
+                is FlightLookupResult.Error -> FlightUiState(
+                    error = "Recherche impossible (réseau/API) : ${result.message}"
+                )
             }
         }
     }
@@ -80,7 +103,7 @@ fun FlightScreen(modifier: Modifier = Modifier, vm: FlightViewModel = viewModel(
         Text("Suivi d'un vol", style = MaterialTheme.typography.headlineSmall)
         Text(
             "Entrez une compagnie et un numéro de vol, ex : Air France AF1234. " +
-                "La recherche couvre un large rayon autour de votre position.",
+                "La recherche part du rayon défini dans les paramètres et s'élargit autour de votre position.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
